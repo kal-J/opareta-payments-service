@@ -12,6 +12,7 @@ import { PaymentStatus, Payment } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PaymentProvider } from './providers/provider.interface';
 import { MtnProvider } from './providers/mtn.provider';
+import { UtilsService } from 'src/common/utils.service';
 
 @Injectable()
 export class PaymentsService {
@@ -21,6 +22,7 @@ export class PaymentsService {
   constructor(
     private readonly paymentsRepository: PaymentsRepository,
     private readonly mtnProvider: MtnProvider,
+    private readonly utilsService: UtilsService,
   ) {
     this.providerMap = new Map<string, PaymentProvider>();
 
@@ -197,6 +199,14 @@ export class PaymentsService {
 
 
   async handleWebhook(webhookDto: WebhookDto): Promise<PaymentWithRelations> {
+    const lockKey = `payment:webhook:${webhookDto.payment_reference_id}`;
+    const lock = await this.utilsService.redisLock(lockKey, 1000 * 10);
+    if (!lock) {
+      this.logger.warn(
+        `Webhook already being processed for payment reference: ${webhookDto.payment_reference_id}`,
+      );
+      throw new BadRequestException('Webhook already being processed');
+    }
     this.logger.log(
       `Processing webhook for payment reference: ${webhookDto.payment_reference_id}`,
     );
@@ -240,52 +250,13 @@ export class PaymentsService {
       );
     }
 
-    const updatedPayment = await this.paymentsRepository.transaction(
-      async (tx) => {
-        await tx.webhookEvent.upsert({
-          where: {
-            payment_reference_id: webhookDto.payment_reference_id,
-          },
-          create: {
-            status: webhookDto.status,
-            provider_transaction_id: webhookDto.provider_transaction_id,
-            timestamp: new Date(webhookDto.timestamp),
-            is_processed: true,
-            payment_reference_id: webhookDto.payment_reference_id,
-          },
-          update: {
-            is_processed: true,
-            status: webhookDto.status,
-          },
-        });
-
-        return tx.payment.update({
-          where: { id: payment.id },
-          data: {
-            status: webhookDto.status,
-            provider_transaction_id: webhookDto.provider_transaction_id,
-          },
-          include: {
-            currency: {
-              select: {
-                id: true,
-                name: true,
-              },
-            },
-            payment_method: {
-              select: {
-                name: true,
-                payment_provider: {
-                  select: {
-                    name: true,
-                  },
-                },
-              },
-            },
-          },
-
-        });
-
+    const updatedPayment = await this.paymentsRepository.processWebhookTransaction(
+      payment.id,
+      {
+        payment_reference_id: webhookDto.payment_reference_id,
+        status: webhookDto.status,
+        provider_transaction_id: webhookDto.provider_transaction_id,
+        timestamp: new Date(webhookDto.timestamp),
       },
     );
 

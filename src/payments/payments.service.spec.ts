@@ -6,7 +6,7 @@ import { MtnProvider } from './providers/mtn.provider';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { UpdatePaymentStatusDto } from './dto/update-payment-status.dto';
 import { WebhookDto } from './dto/webhook.dto';
-import { PaymentStatus, PaymentMethod, CURRENCY } from '@prisma/client';
+import { PaymentStatus } from '@prisma/client';
 
 describe('PaymentsService', () => {
   let service: PaymentsService;
@@ -17,12 +17,12 @@ describe('PaymentsService', () => {
     reference_id: 'PAY-1234567890-ABC123',
     customer_phone: '+256700000000',
     customer_email: 'test@example.com',
-    amount: 1000.0,
+    amount: 1000,
     status: PaymentStatus.INITIATED,
-    payment_method: PaymentMethod.MOBILE_MONEY,
-    currency: CURRENCY.USD,
+    payment_method: 'MOBILE_MONEY',
+    currency: 'UGX',
     provider_transaction_id: null,
-    provider_name: 'Mobile Money Provider',
+    provider_name: 'MTN_UGANDA',
     created_at: new Date(),
     updated_at: new Date(),
   };
@@ -31,18 +31,13 @@ describe('PaymentsService', () => {
     ...mockPayment,
     currency: {
       id: 1,
-      name: CURRENCY.USD,
+      name: 'UGX',
     },
     payment_method: {
-      id: 1,
-      name: PaymentMethod.MOBILE_MONEY,
+      name: 'MOBILE_MONEY',
       payment_provider: {
         name: 'MTN_UGANDA',
       },
-    },
-    provider_details: {
-      name: 'MTN',
-      endpoint: 'https://api.mtn.com',
     },
   };
 
@@ -55,7 +50,7 @@ describe('PaymentsService', () => {
     findWebhookEvent: jest.fn(),
     createWebhookEvent: jest.fn(),
     markWebhookAsProcessed: jest.fn(),
-    transaction: jest.fn(),
+    processWebhookTransaction: jest.fn(),
     getCurrencyByName: jest.fn(),
     getPaymentMethodByName: jest.fn(),
   };
@@ -92,17 +87,17 @@ describe('PaymentsService', () => {
   describe('createPayment', () => {
     const createDto: CreatePaymentDto = {
       amount: 1000.0,
-      currency: CURRENCY.USD,
-      payment_method: PaymentMethod.MOBILE_MONEY,
+      currency: 'USD',
+      payment_method: 'MOBILE_MONEY',
       customer_phone: '+256700000000',
       customer_email: 'test@example.com',
     };
 
     it('should create a payment successfully', async () => {
-      const currency = { id: 1, name: CURRENCY.USD };
+      const currency = { id: 1, name: 'USD' };
       const paymentMethod = {
         id: 1,
-        name: PaymentMethod.MOBILE_MONEY,
+        name: 'MOBILE_MONEY',
         payment_provider: { name: 'MTN_UGANDA' },
       };
 
@@ -160,7 +155,7 @@ describe('PaymentsService', () => {
     });
 
     it('should throw NotFoundException when payment method not found', async () => {
-      const currency = { id: 1, name: CURRENCY.USD };
+      const currency = { id: 1, name: 'USD' };
       mockRepository.getCurrencyByName.mockResolvedValue(currency);
       mockRepository.getPaymentMethodByName.mockResolvedValue(null);
 
@@ -182,12 +177,12 @@ describe('PaymentsService', () => {
     it('should create payment with UGX currency', async () => {
       const createDtoUGX: CreatePaymentDto = {
         ...createDto,
-        currency: CURRENCY.UGX,
+        currency: 'UGX',
       };
-      const currency = { id: 2, name: CURRENCY.UGX };
+      const currency = { id: 2, name: 'UGX' };
       const paymentMethod = {
         id: 1,
-        name: PaymentMethod.MOBILE_MONEY,
+        name: 'MOBILE_MONEY',
         payment_provider: { name: 'MTN_UGANDA' },
       };
 
@@ -195,7 +190,7 @@ describe('PaymentsService', () => {
       mockRepository.getPaymentMethodByName.mockResolvedValue(paymentMethod);
       mockRepository.create.mockResolvedValue({
         ...mockPaymentWithRelations,
-        currency: { id: 2, name: CURRENCY.UGX },
+        currency: { id: 2, name: 'UGX' },
       });
       mockMtnProvider.initiatePayment.mockResolvedValue({
         success: true,
@@ -212,9 +207,7 @@ describe('PaymentsService', () => {
 
       await service.createPayment(createDtoUGX);
 
-      expect(mockRepository.getCurrencyByName).toHaveBeenCalledWith(
-        CURRENCY.UGX,
-      );
+      expect(mockRepository.getCurrencyByName).toHaveBeenCalledWith('UGX');
     });
   });
 
@@ -388,6 +381,7 @@ describe('PaymentsService', () => {
     it('should process webhook successfully from PENDING to SUCCESS', async () => {
       const pendingPayment = {
         ...mockPaymentWithRelations,
+        id: 1,
         status: PaymentStatus.PENDING,
       };
       const updatedPayment = {
@@ -398,17 +392,7 @@ describe('PaymentsService', () => {
 
       mockRepository.findWebhookEvent.mockResolvedValue(null);
       mockRepository.findByReference.mockResolvedValue(pendingPayment);
-      mockRepository.transaction.mockImplementation(async (callback) => {
-        const mockTx = {
-          webhookEvent: {
-            upsert: jest.fn().mockResolvedValue({}),
-          },
-          payment: {
-            update: jest.fn().mockResolvedValue(updatedPayment),
-          },
-        };
-        return callback(mockTx);
-      });
+      mockRepository.processWebhookTransaction.mockResolvedValue(updatedPayment);
 
       const result = await service.handleWebhook(webhookDto);
 
@@ -417,11 +401,21 @@ describe('PaymentsService', () => {
       expect(mockRepository.findWebhookEvent).toHaveBeenCalledWith(
         webhookDto.payment_reference_id,
       );
+      expect(mockRepository.processWebhookTransaction).toHaveBeenCalledWith(
+        pendingPayment.id,
+        {
+          payment_reference_id: webhookDto.payment_reference_id,
+          status: webhookDto.status,
+          provider_transaction_id: webhookDto.provider_transaction_id,
+          timestamp: expect.any(Date),
+        },
+      );
     });
 
     it('should process webhook successfully from PENDING to FAILED', async () => {
       const pendingPayment = {
         ...mockPaymentWithRelations,
+        id: 1,
         status: PaymentStatus.PENDING,
       };
       const failedWebhookDto: WebhookDto = {
@@ -436,22 +430,21 @@ describe('PaymentsService', () => {
 
       mockRepository.findWebhookEvent.mockResolvedValue(null);
       mockRepository.findByReference.mockResolvedValue(pendingPayment);
-      mockRepository.transaction.mockImplementation(async (callback) => {
-        const mockTx = {
-          webhookEvent: {
-            upsert: jest.fn().mockResolvedValue({}),
-          },
-          payment: {
-            update: jest.fn().mockResolvedValue(updatedPayment),
-          },
-        };
-        return callback(mockTx);
-      });
+      mockRepository.processWebhookTransaction.mockResolvedValue(updatedPayment);
 
       const result = await service.handleWebhook(failedWebhookDto);
 
       expect(result.status).toBe(PaymentStatus.FAILED);
       expect(result.provider_transaction_id).toBe('TXN123');
+      expect(mockRepository.processWebhookTransaction).toHaveBeenCalledWith(
+        pendingPayment.id,
+        {
+          payment_reference_id: failedWebhookDto.payment_reference_id,
+          status: failedWebhookDto.status,
+          provider_transaction_id: failedWebhookDto.provider_transaction_id,
+          timestamp: expect.any(Date),
+        },
+      );
     });
 
     it('should handle idempotency - return existing payment if webhook already processed', async () => {
@@ -477,7 +470,7 @@ describe('PaymentsService', () => {
 
       expect(result).toEqual(processedPayment);
       expect(result.status).toBe(PaymentStatus.SUCCESS);
-      expect(mockRepository.transaction).not.toHaveBeenCalled();
+      expect(mockRepository.processWebhookTransaction).not.toHaveBeenCalled();
     });
 
     it('should throw NotFoundException when payment not found', async () => {

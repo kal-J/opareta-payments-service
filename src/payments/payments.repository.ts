@@ -273,5 +273,63 @@ export class PaymentsRepository {
   ): Promise<T> {
     return this.prisma.$transaction(callback);
   }
+
+  async processWebhookTransaction(
+    paymentId: number,
+    webhookData: {
+      payment_reference_id: string;
+      status: PaymentStatus;
+      provider_transaction_id: string;
+      timestamp: Date;
+    },
+  ): Promise<PaymentWithRelations> {
+    this.logger.debug(
+      `Processing webhook transaction for payment ID: ${paymentId}`,
+    );
+    return this.prisma.$transaction(async (tx) => {
+      await tx.webhookEvent.upsert({
+        where: {
+          payment_reference_id: webhookData.payment_reference_id,
+        },
+        create: {
+          status: webhookData.status,
+          provider_transaction_id: webhookData.provider_transaction_id,
+          timestamp: webhookData.timestamp,
+          is_processed: true,
+          payment_reference_id: webhookData.payment_reference_id,
+        },
+        update: {
+          is_processed: true,
+          status: webhookData.status,
+        },
+      });
+
+      return tx.payment.update({
+        where: { id: paymentId },
+        data: {
+          status: webhookData.status,
+          provider_transaction_id: webhookData.provider_transaction_id,
+        },
+        include: {
+          currency: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          payment_method: {
+            select: {
+              name: true,
+              payment_provider: {
+                select: {
+                  name: true,
+                },
+              },
+            },
+          },
+        },
+      });
+    });
+  }
 }
 
