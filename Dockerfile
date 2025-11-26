@@ -30,8 +30,8 @@ RUN ls -la dist/src/ && test -f dist/src/main.js && echo "Build successful: dist
 # Production stage
 FROM node:20-alpine AS production
 
-# Install pnpm
-RUN npm install -g pnpm
+# Install pnpm and wget for health checks
+RUN npm install -g pnpm && apk add --no-cache wget
 
 WORKDIR /app
 
