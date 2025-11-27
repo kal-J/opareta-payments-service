@@ -7,6 +7,7 @@ import { CreatePaymentDto } from './dto/create-payment.dto';
 import { UpdatePaymentStatusDto } from './dto/update-payment-status.dto';
 import { WebhookDto } from './dto/webhook.dto';
 import { PaymentStatus } from '@prisma/client';
+import { UtilsService } from '../common/utils.service';
 
 describe('PaymentsService', () => {
   let service: PaymentsService;
@@ -61,6 +62,11 @@ describe('PaymentsService', () => {
     checkPaymentStatus: jest.fn(),
   };
 
+  const mockUtilsService = {
+    redisLock: jest.fn().mockResolvedValue(true),
+    redisUnlock: jest.fn().mockResolvedValue(undefined),
+  };
+
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -72,6 +78,10 @@ describe('PaymentsService', () => {
         {
           provide: MtnProvider,
           useValue: mockMtnProvider,
+        },
+        {
+          provide: UtilsService,
+          useValue: mockUtilsService,
         },
       ],
     }).compile();
@@ -98,7 +108,7 @@ describe('PaymentsService', () => {
       const paymentMethod = {
         id: 1,
         name: 'MOBILE_MONEY',
-        payment_provider: { name: 'MTN_UGANDA' },
+        payment_provider: { name: 'MTN' },
       };
 
       mockRepository.getCurrencyByName.mockResolvedValue(currency);
@@ -183,7 +193,7 @@ describe('PaymentsService', () => {
       const paymentMethod = {
         id: 1,
         name: 'MOBILE_MONEY',
-        payment_provider: { name: 'MTN_UGANDA' },
+        payment_provider: { name: 'MTN' },
       };
 
       mockRepository.getCurrencyByName.mockResolvedValue(currency);

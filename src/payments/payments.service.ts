@@ -26,7 +26,9 @@ export class PaymentsService {
   ) {
     this.providerMap = new Map<string, PaymentProvider>();
 
+    // Map both 'MTN' and 'MTN_UGANDA' to the same provider for compatibility
     this.providerMap.set(this.mtnProvider.getProviderName(), this.mtnProvider);
+    this.providerMap.set('MTN_UGANDA', this.mtnProvider);
   }
 
 
