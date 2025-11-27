@@ -57,5 +57,7 @@ COPY --from=builder /app/dist ./dist
 # Debug: List dist folder contents (remove in production if needed)
 RUN ls -la dist/ || echo "Dist folder not found or empty"
 
+EXPOSE ${PORT:-3002}
+
 # Run Prisma migrations, seed the database and start the application
 CMD ["sh", "-c", "prisma migrate deploy && prisma db seed && node dist/src/main"]

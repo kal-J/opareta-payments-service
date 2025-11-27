@@ -7,6 +7,7 @@ import {
 } from '@nestjs/terminus';
 import { PrismaService } from '../common/database/prisma.service';
 import { RedisHealthIndicator } from './redis.health';
+import { Public } from '../common/decorators/public.decorator';
 
 @Controller('health')
 export class HealthController {
@@ -19,6 +20,7 @@ export class HealthController {
     ) { }
 
     @Get()
+    @Public()
     @HealthCheck()
     check() {
         return this.health.check([
